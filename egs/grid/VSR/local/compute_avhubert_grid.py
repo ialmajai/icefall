@@ -580,7 +580,7 @@ def _worker_init(args: argparse.Namespace) -> None:
 def process_worker(args: tuple) -> list:
     """
     Extract visual features for a subset of recordings and write them to a
-    dedicated HDF5 file for this worker.
+    dedicated feature file (--storage) for this worker.
 
     Parameters
     ----------
