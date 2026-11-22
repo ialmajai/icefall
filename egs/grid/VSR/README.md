@@ -5,13 +5,14 @@ mouth ROIs from `local/meanface_roi.py`) and a 6-layer Conformer-CTC head
 (`conformer_ctc2`, no subsampling, 25 fps), decoded through a phone HLG. Test
 speakers s1, s2, s20 and s22 are unseen in training.
 
-| System | WER (unseen speakers, 3 seeds) |
+| System | WER (unseen speakers, seed 42) |
 |---|---|
-| `conformer_ctc2`, frozen front-end | 7.15% |
-| `conformer_ctc2`, fine-tuned front-end (`train_ft.py`) | 6.25% |
+| `conformer_ctc2`, frozen front-end | 7.14% |
+| `conformer_ctc2`, fine-tuned front-end (`train_ft.py`) | 5.97% |
 
-[RESULTS.md](RESULTS.md) has the commands, the overlapped-speaker protocol and
-pretrained models.
+These are the released models. [RESULTS.md](RESULTS.md) has the commands, the
+overlapped-speaker protocol, the pretrained models and the means over seeds
+42/43/44 (7.15% and 6.25%).
 
 ### Installation
 The recipe needs Python 3.8 (AV-HuBERT and its fairseq fork do not support newer versions) and a CUDA 12.1 GPU: `install.sh` installs a k2 wheel built for CUDA 12.1, PyTorch 2.4.1 and Python 3.8.
