@@ -17,7 +17,6 @@
 # limitations under the License.
 
 import argparse
-import inspect
 import logging
 import random
 from dataclasses import replace
@@ -29,15 +28,11 @@ from typing import Any, Dict, Optional
 import cv2
 import numpy as np
 import torch
-import torch.nn.functional as F
 import torchvision.transforms.functional as TF
-from lhotse import CutSet, load_manifest, load_manifest_lazy
-from lhotse.dataset import (  # noqa F401 for PrecomputedFeatures
+from lhotse import CutSet, load_manifest_lazy
+from lhotse.dataset import (
     CutConcatenate,
-    CutMix,
-    DynamicBucketingSampler,
     K2SpeechRecognitionDataset,
-    PrecomputedFeatures,
     SimpleCutSampler,
 )
 from lhotse.dataset.input_strategies import BatchIO
@@ -64,7 +59,6 @@ class GridAsrDataModule:
     It contains all the common data pipeline modules used in ASR
     experiments, e.g.:
     - dynamic batch size,
-    - bucketing samplers,
     - cut concatenation,
     - augmentation,
 
@@ -96,20 +90,6 @@ class GridAsrDataModule:
             default=384,
             help="Maximum pooled recordings duration (seconds) in a "
             "single batch. You can reduce it if it causes CUDA OOM.",
-        )
-        group.add_argument(
-            "--bucketing-sampler",
-            type=str2bool,
-            default=False,
-            help="When enabled, the batches will come from buckets of "
-            "similar duration (saves padding frames).",
-        )
-        group.add_argument(
-            "--num-buckets",
-            type=int,
-            default=30,
-            help="The number of buckets for the DynamicBucketingSampler"
-            "(you might want to increase it for larger datasets).",
         )
         group.add_argument(
             "--concatenate-cuts",
@@ -148,9 +128,8 @@ class GridAsrDataModule:
             "--on-the-fly-feats",
             type=str2bool,
             default=False,
-            help="When enabled, use on-the-fly cut mixing and feature "
-            "extraction. Will drop existing precomputed feature manifests "
-            "if available.",
+            help="When enabled, extract AV-HuBERT features on the fly from "
+            "the cached mouth ROIs instead of reading precomputed features.",
         )
         group.add_argument(
             "--shuffle",
@@ -188,12 +167,6 @@ class GridAsrDataModule:
             "AVHubertAugment (geometric, photometric, temporal and noise "
             "transforms) before AV-HuBERT feature extraction. Needs "
             "--on-the-fly-feats true.",
-        )
-        group.add_argument(
-            "--input-strategy",
-            type=str,
-            default="PrecomputedFeatures",
-            help="AudioSamples or PrecomputedFeatures",
         )
         group.add_argument(
             "--avhubert-code-dir",

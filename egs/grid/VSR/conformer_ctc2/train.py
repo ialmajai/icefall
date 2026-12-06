@@ -62,7 +62,6 @@ import torch.nn as nn
 from asr_datamodule import GridAsrDataModule
 from cmn import apply_cmn
 from conformer import Conformer
-from lhotse.cut import Cut
 from lhotse.dataset.sampling.base import CutSampler
 from lhotse.utils import fix_random_seed
 from optim import Eden, Eve

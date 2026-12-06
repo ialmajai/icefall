@@ -19,8 +19,6 @@ against the reference caches is checked in ``_check_against_reference``.
 Unlike the centroid crop, this normalises pose and in-plane rotation as well
 as scale, which is why it holds up on out-of-domain framing.
 """
-import logging
-
 import cv2
 import numpy as np
 

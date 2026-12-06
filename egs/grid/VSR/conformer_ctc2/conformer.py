@@ -18,7 +18,6 @@
 # limitations under the License.
 
 import copy
-import logging
 import math
 import warnings
 from typing import Optional, Tuple
