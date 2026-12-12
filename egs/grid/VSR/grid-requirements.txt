@@ -12,5 +12,7 @@ scipy
 h5py
 # optional: Kaldi 8-bit feature storage (local/compute_avhubert_grid.py --storage kaldi8)
 kaldi_native_io
-# optional face-detection fallback in conformer_ctc2/lipreader.py
-mediapipe==0.10.35
+# The optional MediaPipe face-detection fallback in conformer_ctc2/lipreader.py is
+# not listed: mediapipe 0.10.35 fails to import on Python 3.8, and 0.10.11, which
+# works, is no longer on PyPI. lipreader.py uses a copy in download/mediapipe-py38
+# if one is present and otherwise runs without the fallback.

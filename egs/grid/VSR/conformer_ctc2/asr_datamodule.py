@@ -287,8 +287,15 @@ class GridAsrDataModule:
             ] + transforms
 
         logging.info("About to create dev dataset")
+        if self.args.on_the_fly_feats:
+            # Validate on the same input path as training (no augmentation).
+            input_strategy = VisualFeatureInputStrategy(
+                mode=VisualInputMode.ON_THE_FLY, roi_mode=self.args.roi_mode
+            )
+        else:
+            input_strategy = VisualFeatureInputStrategy()
         validate = K2SpeechRecognitionDataset(
-            input_strategy=VisualFeatureInputStrategy(),
+            input_strategy=input_strategy,
             cut_transforms=transforms,
             return_cuts=self.args.return_cuts,
         )
@@ -773,6 +780,11 @@ class VisualFeatureInputStrategy(BatchIO):
                 ) / self._IMAGE_STD
 
         frames = torch.FloatTensor(frames)
+        if frames.shape[0] == 74:
+            # Some GRID clips decode to 74 frames; supervisions are 3 s
+            # (75 frames). Duplicate the first frame, as the precomputed
+            # path does (local/compute_avhubert_grid.py).
+            frames = torch.cat([frames[:1], frames])
 
         if self.augment is not None:
             if self.roi_mode == "meanface":

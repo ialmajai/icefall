@@ -68,6 +68,7 @@ from optim import Eden, Eve
 from torch import Tensor
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.tensorboard import SummaryWriter
+from transformer import encoder_padding_mask
 
 from icefall import diagnostics
 from icefall.bpe_graph_compiler import BpeCtcTrainingGraphCompiler
@@ -701,11 +702,15 @@ def compute_loss(
             "avmodel was not passed to compute_loss"
         )
         feature = feature.float().unsqueeze(1).to(device)
+        # Same mask as FTConformer, so batched extraction ignores padding.
+        padding_mask = encoder_padding_mask(feature.size(2), batch["supervisions"])
+        if padding_mask is not None:
+            padding_mask = padding_mask.to(device)
 
         with torch.no_grad():
             feature, _ = avmodel.extract_finetune(
                 source={"video": feature, "audio": None},
-                padding_mask=None,
+                padding_mask=padding_mask,
                 output_layer=params.layer,
             )
 
