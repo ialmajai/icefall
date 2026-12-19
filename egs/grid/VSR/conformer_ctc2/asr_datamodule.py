@@ -785,6 +785,12 @@ class VisualFeatureInputStrategy(BatchIO):
             # (75 frames). Duplicate the first frame, as the precomputed
             # path does (local/compute_avhubert_grid.py).
             frames = torch.cat([frames[:1], frames])
+        if frames.shape[0] != 75:
+            # local/compute_avhubert_grid.py rejects shorter clips, so any
+            # other length means a stale or foreign ROI cache.
+            raise ValueError(
+                f"{cut.id}: ROI cache has {frames.shape[0]} frames, expected 75"
+            )
 
         if self.augment is not None:
             if self.roi_mode == "meanface":

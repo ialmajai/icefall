@@ -107,64 +107,47 @@ warnings.filterwarnings("ignore", module="torch.nn.functional")
 LRSchedulerType = Union[torch.optim.lr_scheduler._LRScheduler, optim.LRScheduler]
 
 
-class _GradReverse(torch.autograd.Function):
-    """Identity forward, negated (and scaled) gradient backward."""
-
-    @staticmethod
-    def forward(ctx, x, lambd):
-        ctx.lambd = lambd
-        return x.view_as(x)
-
-    @staticmethod
-    def backward(ctx, grad_out):
-        return grad_out.neg() * ctx.lambd, None
-
-
-class SpeakerAdversary(nn.Module):
-    """Speaker classifier behind a gradient-reversal layer.
-
-    Kept outside the Conformer so the saved checkpoint stays a plain
-    recognition model: decode.py and lipreader.py load it unchanged, with no
-    unexpected-key errors and nothing to strip at export time.
-    """
-
-    def __init__(self, d_model: int, num_speakers: int, hidden: int = 256):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(d_model, hidden), nn.ReLU(), nn.Linear(hidden, num_speakers)
-        )
-
-    def forward(self, pooled: torch.Tensor, lambd: float) -> torch.Tensor:
-        return self.net(_GradReverse.apply(pooled, lambd))
-
-
-# Set once in run() when --speaker-adv-weight > 0; read by compute_loss.
-# Module-level rather than threaded through train_one_epoch/compute_loss/
-# compute_validation_loss signatures, and NOT put in `params` because that dict
-# is pickled into every checkpoint.
-_SPK_ADV = None  # SpeakerAdversary
-_SPK_IDS = None  # {speaker string -> class index}
 # Set once in run() when --use-mmi; read by compute_loss in place of k2.ctc_loss.
 _MMI_LOSS = None  # icefall.mmi.LFMMILoss
 
 
 def parse_dropout_schedule(spec: str):
-    """Kaldi's `0,0@0.20,0.5@0.50,0` -> [(fraction, value), ...] sorted by
-    fraction. A bare value takes the next implicit position: the first is at
-    fraction 0 and the last at 1."""
+    """Kaldi's `0,0@0.20,0.5@0.50,0` -> [(fraction, value), ...].
+
+    As in Kaldi's _parse_dropout_string: a bare first value sits at fraction
+    0, a bare last value at 1, and bare values in between are spread evenly
+    between their positioned neighbours (so `0,0.5,0` peaks at 0.5)."""
     if not spec:
         return []
     raw = [tok.strip() for tok in spec.split(",") if tok.strip()]
-    pts, implicit = [], []
-    for i, tok in enumerate(raw):
+    fracs, vals = [], []
+    for tok in raw:
         if "@" in tok:
             val, frac = tok.split("@")
-            pts.append((float(frac), float(val)))
+            fracs.append(float(frac))
         else:
-            implicit.append((i, float(tok)))
-    for i, val in implicit:
-        pts.append((0.0 if i == 0 else 1.0, val))
-    return sorted(pts)
+            val = tok
+            fracs.append(None)
+        vals.append(float(val))
+    if fracs[0] is None:
+        fracs[0] = 0.0
+    if fracs[-1] is None:
+        fracs[-1] = 1.0
+    i = 0
+    while i < len(fracs):
+        if fracs[i] is not None:
+            i += 1
+            continue
+        j = i
+        while fracs[j] is None:
+            j += 1
+        lo, hi, n = fracs[i - 1], fracs[j], j - i + 1
+        for k in range(i, j):
+            fracs[k] = lo + (hi - lo) * (k - i + 1) / n
+        i = j
+    if any(f1 < f0 for f0, f1 in zip(fracs, fracs[1:])):
+        raise ValueError(f"dropout schedule fractions must not decrease: {spec}")
+    return list(zip(fracs, vals))
 
 
 def dropout_at(points, frac: float) -> float:
@@ -319,36 +302,6 @@ def get_parser():
         help="""Layer-dropout rate, overriding --dropout for the whole-layer
         stochastic-depth knob only. Default: None, meaning follow --dropout
         (the historical behaviour where one flag sets both).""",
-    )
-
-    parser.add_argument(
-        "--speaker-adv-weight",
-        type=float,
-        default=0.0,
-        help="""Weight of a speaker-adversarial branch on the encoder output
-        (gradient-reversal). A classifier is trained to identify the training
-        speaker from the mean-pooled encoder representation, while the reversed
-        gradient pushes the encoder to destroy that information. 0 disables it.
-
-        Motivation: a linear probe recovers the speaker from this recipe's
-        encoder at 92.8%% (chance 3.4%%), 53.2%% even with dropout 0.4, and OOD
-        WER tracks that number. Kaldi chain systems on the same features score
-        *better* cross-corpus than in-domain (ratio 0.74-0.95x) where ours is
-        1.17x at best, which is what a speaker-invariant representation would
-        buy.
-
-        NOTE: values are not comparable across 2026-09-01. Before that date the
-        adversarial term was added at cross_entropy's mean scale against a
-        sum-reduced recognition loss, so the effective weight was this value
-        divided by the batch frame count (~1e4). It is now a true relative
-        weight, so start around 0.1-1.0 rather than the old 3-10.""",
-    )
-
-    parser.add_argument(
-        "--speaker-adv-hidden",
-        type=int,
-        default=256,
-        help="Hidden width of the adversarial speaker classifier.",
     )
 
     parser.add_argument(
@@ -806,45 +759,6 @@ def compute_loss(
         loss = ctc_loss
         att_loss = torch.tensor([0])
 
-    if _SPK_ADV is not None and params.speaker_adv_weight > 0.0:
-        with torch.set_grad_enabled(is_training):
-            # encoder_memory is (T, N, C) in batch order (encode_supervisions
-            # sorts only its own segments), so cuts line up with dim 1.
-            mem = encoder_memory.permute(1, 0, 2)  # (N, T, C)
-            mask = (
-                (
-                    torch.arange(mem.size(1), device=mem.device)[None, :]
-                    < feature_lens[:, None]
-                )
-                .unsqueeze(-1)
-                .to(mem.dtype)
-            )
-            pooled = (mem * mask).sum(1) / mask.sum(1).clamp(min=1.0)  # (N, C)
-            spk = torch.tensor(
-                [_SPK_IDS.get(c.id.split("_")[0], 0) for c in supervisions["cut"]],
-                dtype=torch.long,
-                device=mem.device,
-            )
-            spk_logits = _SPK_ADV(pooled, params.speaker_adv_weight)
-            speaker_loss = nn.functional.cross_entropy(spk_logits, spk)
-            with torch.no_grad():
-                spk_acc = (spk_logits.argmax(-1) == spk).float().mean()
-        # Added, not subtracted: the classifier minimises this while the
-        # reversal flips the sign of what reaches the encoder.
-        #
-        # Scaled to the recognition loss's reduction. k2.ctc_loss sums over
-        # every frame in the batch (~2e4 early in training) while
-        # cross_entropy returns a mean (~3.4); unscaled, the adversarial
-        # gradient reaching the encoder is ~4 orders of magnitude smaller than
-        # --speaker-adv-weight implies. lambda stays inside the GRL, where
-        # it scales only what reaches the encoder; this factor puts the
-        # two terms on a common scale. Adam-family updates are ~invariant to a
-        # constant loss scale, so the classifier head is unaffected.
-        loss = loss + speaker_loss * feature_lens.sum()
-    else:
-        speaker_loss = torch.tensor([0])
-        spk_acc = torch.tensor([0])
-
     assert loss.requires_grad == is_training
 
     info = MetricsTracker()
@@ -856,13 +770,6 @@ def compute_loss(
         info["att_loss"] = att_loss.detach().cpu().item()
 
     # Note: We use reduction=sum while computing the loss.
-    if _SPK_ADV is not None and params.speaker_adv_weight > 0.0:
-        # MetricsTracker divides every value by the frame count, so store sums
-        # (icefall's convention) or these read as ~1e-4 instead of a CE and an
-        # accuracy.
-        _f = feature_lens.sum().item()
-        info["spk_loss"] = speaker_loss.detach().cpu().item() * _f
-        info["spk_acc"] = spk_acc.detach().cpu().item() * _f
     info["loss"] = loss.detach().cpu().item()
 
     # `utt_duration` and `utt_pad_proportion` would be normalized by `utterances`  # noqa
@@ -1268,30 +1175,6 @@ def run(rank, world_size, args):
         avmodel = load_globals_avbubert(args)["model"].to(device)
 
     trainable = list(model.parameters())
-    if params.speaker_adv_weight > 0.0:
-        global _SPK_ADV, _SPK_IDS
-        # Read the manifest directly: the datamodule object is not built until
-        # later in run(), and only the cut ids are needed here.
-        from lhotse import load_manifest_lazy
-
-        spk_names = sorted(
-            {
-                c.id.split("_")[0]
-                for c in load_manifest_lazy(
-                    Path(params.manifest_dir) / "grid_cuts_train.jsonl.gz"
-                )
-            }
-        )
-        _SPK_IDS = {s_: i for i, s_ in enumerate(spk_names)}
-        _SPK_ADV = SpeakerAdversary(
-            params.encoder_dim, len(spk_names), params.speaker_adv_hidden
-        ).to(device)
-        trainable += list(_SPK_ADV.parameters())
-        logging.info(
-            f"Speaker-adversarial branch on: {len(spk_names)} speakers, "
-            f"lambda={params.speaker_adv_weight}, hidden={params.speaker_adv_hidden}"
-        )
-
     optimizer = Eve(trainable, lr=params.initial_lr)
 
     scheduler = Eden(optimizer, params.lr_batches, params.lr_epochs)
