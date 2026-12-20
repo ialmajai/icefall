@@ -96,6 +96,8 @@ The heavy regularization that suits unseen speakers underfits seen ones, so this
 | 1best, seed 42 | 5.97% |
 | 1best, mean of 3 seeds (42/43/44) | 6.25% |
 
+These models were trained on 2026-10-10/11 (local commits `95ced99c` for seed 42 and `8036e777` for seeds 43 and 44, since rebased away), before `train_ft.py` passed a padding mask to AV-HuBERT. Nearly every GRID clip is 75 frames, so batches are rarely padded and the current script should give the same result within seed variation, but it has not been rerun.
+
 ```bash
 ./conformer_ctc2/train_ft.py --exp-dir conformer_ctc2/exp-ft
 ./conformer_ctc2/decode.py --finetuned true --exp-dir conformer_ctc2/exp-ft --max-duration 30
