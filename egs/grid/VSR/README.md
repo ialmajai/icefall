@@ -43,10 +43,10 @@ The recipe needs Python 3.8 (AV-HuBERT and its fairseq fork do not support newer
 
 
 ### Recognising a single clip
-`conformer_ctc2/lipreader.py` runs the whole pipeline (landmarks, mean-face mouth crop, AV-HuBERT, Conformer, HLG) on one video and prints the recognised sentence:
+`conformer_ctc2/lipreader.py` runs the whole pipeline (landmarks, mean-face mouth crop, AV-HuBERT, Conformer, HLG) on one video and prints the recognised sentence. The example clip is from test speaker s2 and should give `lay red with z one now`:
 ```
 ./conformer_ctc2/lipreader.py --checkpoint conformer_ctc2/exp/pretrained.pt \
   --roi-mode meanface --layer 8 --tokens data/lang_phone/tokens_model.txt \
   --method 1best --HLG data/lang_phone/HLG.pt --words-file data/lang_phone/words.txt \
-  --avhubert-ckpt download/avhubert-ckpts/base_vox_iter5.pt download/grid-corpus/s33/pgwh8n.mpg
+  --avhubert-ckpt download/avhubert-ckpts/base_vox_iter5.pt download/grid-corpus/s2/lrwz1n.mpg
 ```
