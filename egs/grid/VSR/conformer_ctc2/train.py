@@ -107,10 +107,6 @@ warnings.filterwarnings("ignore", module="torch.nn.functional")
 LRSchedulerType = Union[torch.optim.lr_scheduler._LRScheduler, optim.LRScheduler]
 
 
-# Set once in run() when --use-mmi; read by compute_loss in place of k2.ctc_loss.
-_MMI_LOSS = None  # icefall.mmi.LFMMILoss
-
-
 def parse_dropout_schedule(spec: str):
     """Kaldi's `0,0@0.20,0.5@0.50,0` -> [(fraction, value), ...].
 
@@ -335,18 +331,6 @@ def get_parser():
         default=0.5,
         help="""The attention rate.
         The total loss is (1 -  att_rate) * ctc_loss + att_rate * att_loss
-        """,
-    )
-
-    parser.add_argument(
-        "--use-mmi",
-        type=str2bool,
-        default=False,
-        help="""Train with LF-MMI (icefall.mmi.LFMMILoss, phone bigram
-        denominator from LANG_DIR/P.fst.txt) instead of CTC. Only the main
-        loss changes: the model, the attention branch and HLG decoding are
-        as for CTC. Needs a phone --lang-dir that also holds P.fst.txt;
-        prepare.sh does not build one.
         """,
     )
 
@@ -712,18 +696,13 @@ def compute_loss(
         allow_truncate=params.subsampling_factor - 1,
     )
 
-    if _MMI_LOSS is not None:
-        # Named ctc_loss so the rest of the function and the logs stay as they
-        # are; it is the LF-MMI loss, summed over the batch like k2.ctc_loss.
-        ctc_loss = _MMI_LOSS(dense_fsa_vec=dense_fsa_vec, texts=texts)
-    else:
-        ctc_loss = k2.ctc_loss(
-            decoding_graph=decoding_graph,
-            dense_fsa_vec=dense_fsa_vec,
-            output_beam=params.beam_size,
-            reduction=params.reduction,
-            use_double_scores=params.use_double_scores,
-        )
+    ctc_loss = k2.ctc_loss(
+        decoding_graph=decoding_graph,
+        dense_fsa_vec=dense_fsa_vec,
+        output_beam=params.beam_size,
+        reduction=params.reduction,
+        use_double_scores=params.use_double_scores,
+    )
 
     if params.att_rate != 0.0:
         with torch.set_grad_enabled(is_training):
@@ -1078,8 +1057,6 @@ def run(rank, world_size, args):
         device = torch.device("cuda", rank)
 
     if "lang_bpe" in str(params.lang_dir):
-        if params.use_mmi:
-            raise ValueError("--use-mmi needs a phone lang dir, not a BPE one")
         graph_compiler = BpeCtcTrainingGraphCompiler(
             params.lang_dir,
             device=device,
@@ -1108,18 +1085,6 @@ def run(rank, world_size, args):
             # is never read by any loss.
             graph_compiler.sos_id = 1
             graph_compiler.eos_id = 1
-        if params.use_mmi:
-            from icefall.mmi import LFMMILoss
-            from icefall.mmi_graph_compiler import MmiTrainingGraphCompiler
-
-            global _MMI_LOSS
-            _MMI_LOSS = LFMMILoss(
-                graph_compiler=MmiTrainingGraphCompiler(
-                    params.lang_dir, device=device, oov="<UNK>"
-                ),
-                den_scale=1.0,
-                beam_size=params.beam_size,
-            )
     else:
         raise ValueError(
             f"Unsupported type of lang dir (we expected it to have "
