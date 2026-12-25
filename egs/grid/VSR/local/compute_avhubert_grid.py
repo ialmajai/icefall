@@ -257,6 +257,14 @@ DETECT_HEIGHT = 480
 _MEAN_FACE: dict = {}
 
 
+def _savez_atomic(path: Path, **arrays) -> None:
+    """np.savez_compressed via a temporary file, so an interrupted run
+    cannot leave a truncated cache that later runs would trust."""
+    tmp = path.with_name(f"{path.stem}.tmp{os.getpid()}.npz")
+    np.savez_compressed(tmp, **arrays)
+    os.replace(tmp, path)
+
+
 def extract_features_batch(
     frames_list: list, device, model, layer, autocast: bool = False
 ) -> list:
@@ -379,7 +387,7 @@ def load_roi_frames(
             roi = extract_meanface_frames(
                 video_path, landmarks, _MEAN_FACE["mean_face"]
             )
-            np.savez_compressed(mfroi_file, roi=roi, fps=25.0)
+            _savez_atomic(mfroi_file, roi=roi, fps=25.0)
         frames = transform(np.load(mfroi_file)["roi"])
     # Mouth frames (or cache load)
     elif mouth_frames_file.exists():
@@ -400,7 +408,7 @@ def load_roi_frames(
             )
             if landmarks is None:
                 return None
-            np.savez_compressed(landmarks_file, landmarks=landmarks.astype(np.int16))
+            _savez_atomic(landmarks_file, landmarks=landmarks.astype(np.int16))
             logging.info(f"Saved landmarks to {landmarks_file}.")
 
         # ROI extraction
@@ -415,7 +423,7 @@ def load_roi_frames(
 
         frames = transform(np.stack(frames))
 
-        np.savez_compressed(mouth_frames_file, frames=frames)
+        _savez_atomic(mouth_frames_file, frames=frames)
         logging.info(f"Saved mouth frames to {mouth_frames_file}.")
 
     if len(frames) < MIN_FRAMES:

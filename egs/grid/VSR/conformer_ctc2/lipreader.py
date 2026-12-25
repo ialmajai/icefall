@@ -131,7 +131,9 @@ def _load_mediapipe_fallback():
     (indices 48/54, set so their mean is MediaPipe's mouth center; measured
     offset vs dlib is ~0.01-0.07 IOD with no systematic bias) and the eye
     blocks 36:42 / 42:48 (set to the eye keypoints, so the interocular
-    distance for head-size normalization stays valid, within ~10% of dlib's).
+    distance for head-size normalization stays valid, within ~10% of dlib's),
+    plus the nose block 27:36 (set to the nose tip, which --roi-mode meanface
+    fits on together with the eye corners).
     """
     import cv2
 
@@ -157,6 +159,8 @@ def _load_mediapipe_fallback():
         lm = np.full((68, 2), px(KP.MOUTH_CENTER), dtype=float)
         lm[36:42] = px(KP.RIGHT_EYE)  # subject's right eye = dlib 36-41
         lm[42:48] = px(KP.LEFT_EYE)  # subject's left eye = dlib 42-47
+        # The mean-face warp fits on the nose tip (33) and the eye corners.
+        lm[27:36] = px(KP.NOSE_TIP)
         return np.round(lm).astype(int)
 
     return fallback
@@ -597,6 +601,13 @@ def add_model_args(p: argparse.ArgumentParser) -> None:
         type=int,
         default=768,
         help="SSL feature dim: 768 AV-HuBERT Base, 1024 Large.",
+    )
+    p.add_argument(
+        "--cmn",
+        choices=["none", "utt"],
+        default="none",
+        help="Feature mean normalisation; must match the --cmn the "
+        "checkpoint was trained with.",
     )
     p.add_argument(
         "--layer",

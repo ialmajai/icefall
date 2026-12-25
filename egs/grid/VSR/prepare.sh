@@ -54,8 +54,10 @@ if [ $stage -le 0 ] && [ $stop_stage -ge 0 ]; then
 
   # Reference face for the mean-face ROI warp (local/meanface_roi.py)
   if [ ! -f $PWD/download/20words_mean_face.npy ]; then
+    # wget -O leaves an empty file behind when the download fails.
     wget https://github.com/mpc001/Lipreading_using_Temporal_Convolutional_Networks/raw/master/preprocessing/20words_mean_face.npy \
-      -O $PWD/download/20words_mean_face.npy
+      -O $PWD/download/20words_mean_face.npy.tmp
+    mv $PWD/download/20words_mean_face.npy.tmp $PWD/download/20words_mean_face.npy
   fi
 fi
 

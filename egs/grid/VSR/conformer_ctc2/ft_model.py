@@ -82,3 +82,6 @@ class FTConformer(nn.Module):
 
     def decoder_forward(self, *args, **kwargs):
         return self.conformer.decoder_forward(*args, **kwargs)
+
+    def decoder_nll(self, *args, **kwargs):
+        return self.conformer.decoder_nll(*args, **kwargs)
