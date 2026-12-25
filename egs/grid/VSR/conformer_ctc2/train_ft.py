@@ -891,12 +891,13 @@ def train_one_epoch(
             )
 
         if batch_idx % params.log_interval == 0:
-            cur_lr = scheduler.get_last_lr()[0]
+            # Parameter groups: 0 is the AV-HuBERT front-end, 1 the head.
+            frontend_lr, cur_lr = scheduler.get_last_lr()
             logging.info(
                 f"Epoch {params.cur_epoch}, "
                 f"batch {batch_idx}, loss[{loss_info}], "
                 f"tot_loss[{tot_loss}], batch size: {batch_size}, "
-                f"lr: {cur_lr:.2e}"
+                f"lr: {cur_lr:.2e} (front-end {frontend_lr:.2e})"
             )
             if loss_info["ctc_loss"] == float("inf") or loss_info["att_loss"] == float(
                 "inf"

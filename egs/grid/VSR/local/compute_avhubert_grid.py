@@ -30,6 +30,8 @@ from lhotse import CutSet, LilcomChunkyWriter, NumpyHdf5Writer
 from lhotse.features.io import KaldiWriter
 from lhotse.recipes.utils import read_manifests_if_cached
 
+from icefall.utils import str2bool
+
 
 # CLI arguments
 def parse_args() -> argparse.Namespace:
@@ -125,11 +127,12 @@ def parse_args() -> argparse.Namespace:
         default=1,
         help="Clips per AV-HuBERT forward pass in each worker; shorter clips "
         "are padded and masked. 16 is 1.9x faster than 1 on GRID, 2.9x "
-        "with --autocast. Default: %(default)s",
+        "with --autocast true. Default: %(default)s",
     )
     parser.add_argument(
         "--autocast",
-        action="store_true",
+        type=str2bool,
+        default=False,
         help="Run AV-HuBERT under fp16 autocast (CUDA only); it speeds up "
         "batched extraction only. With --batch-size 16 it changes 2 of the "
         "4,000 GRID test hypotheses and no WER. Features are still written "

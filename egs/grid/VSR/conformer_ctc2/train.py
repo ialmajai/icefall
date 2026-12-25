@@ -310,7 +310,9 @@ def get_parser():
         default="",
         help="""Kaldi-style dropout schedule, e.g. "0,0@0.20,0.5@0.50,0":
         piecewise-linear (value@training-fraction) points, interpolated and
-        applied to every nn.Dropout at each epoch start. ssl-kaldi's chain
+        applied to every nn.Dropout at each epoch start. Layer-dropout is
+        not scheduled: it keeps its fixed rate (--layer-dropout, or --dropout
+        when that is unset). ssl-kaldi's chain
         recipe uses this shape, and its robustness may come from the
         ramp rather than from a constant rate. Empty (the default) keeps
         --dropout fixed.""",
@@ -341,10 +343,10 @@ def get_parser():
         type=str2bool,
         default=False,
         help="""Train with LF-MMI (icefall.mmi.LFMMILoss, phone bigram
-        denominator from LANG_DIR/P.fst.txt, see _prepare_lang_phone_mmi.sh)
-        instead of CTC. Only the main loss changes: the model, the attention
-        branch and HLG decoding are as for CTC. Needs --lang-dir
-        data/lang_phone_mmi.
+        denominator from LANG_DIR/P.fst.txt) instead of CTC. Only the main
+        loss changes: the model, the attention branch and HLG decoding are
+        as for CTC. Needs a phone --lang-dir that also holds P.fst.txt;
+        prepare.sh does not build one.
         """,
     )
 
@@ -1076,6 +1078,8 @@ def run(rank, world_size, args):
         device = torch.device("cuda", rank)
 
     if "lang_bpe" in str(params.lang_dir):
+        if params.use_mmi:
+            raise ValueError("--use-mmi needs a phone lang dir, not a BPE one")
         graph_compiler = BpeCtcTrainingGraphCompiler(
             params.lang_dir,
             device=device,

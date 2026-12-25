@@ -124,6 +124,14 @@ def get_parser():
     )
 
     parser.add_argument(
+        "--feature-dim",
+        type=int,
+        default=768,
+        help="Input SSL feature dimension: 768 for AV-HuBERT Base, 1024 for "
+        "Large. Must match the checkpoint. Default: %(default)s",
+    )
+
+    parser.add_argument(
         "--encoder-dim",
         type=int,
         default=128,
